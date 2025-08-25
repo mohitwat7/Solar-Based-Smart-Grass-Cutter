@@ -1,0 +1,222 @@
+#include <ESP8266WiFi.h>
+#include <ESP8266WebServer.h>
+#include <SoftwareSerial.h>
+#include <Servo.h>
+
+// Motor Driver Pins
+#define IN1 14  // D5
+#define IN2 12  // D6
+#define IN3 13  // D7
+#define IN4 15  // D8
+
+// Ultrasonic Sensor Pins
+#define TRIG 5  // D1
+#define ECHO 4  // D2
+
+// Servo Motor
+#define SERVO_PIN 0  // D3
+Servo myServo;
+
+// GPS Module
+SoftwareSerial GPS_Serial(12, 13);  // RX (D6), TX (D7)
+String latitude = "0.0", longitude = "0.0";
+
+// WiFi Credentials
+const char* ssid = "Mython";
+const char* password = "Mohit1830";
+
+ESP8266WebServer server(80);
+bool manualMode = false;
+
+// Function Prototypes
+void moveForward();
+void moveBackward();
+void turnLeft();
+void turnRight();
+void stopMotors();
+long getDistance();
+void parseGPS();
+
+void setup() {
+    Serial.begin(115200);
+    GPS_Serial.begin(9600);
+    
+    // Motor Pins
+    pinMode(IN1, OUTPUT);
+    pinMode(IN2, OUTPUT);
+    pinMode(IN3, OUTPUT);
+    pinMode(IN4, OUTPUT);
+
+    // Ultrasonic Sensor Pins
+    pinMode(TRIG, OUTPUT);
+    pinMode(ECHO, INPUT);
+
+    // Servo Initialization
+    myServo.attach(SERVO_PIN);
+    myServo.write(90); // Set to center position
+    
+    // WiFi Setup
+    WiFi.begin(ssid, password);
+    int timeout = 20;
+    while (WiFi.status() != WL_CONNECTED && timeout > 0) {
+        delay(500);
+        Serial.print(".");
+        timeout--;
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+        Serial.println("WiFi Connected!");
+    } else {
+        Serial.println("WiFi Connection Failed!");
+    }
+    
+    // Web Server Routes
+    server.on("/", handleRoot);
+    server.on("/forward", [](){ moveForward(); server.send(200, "text/plain", "Moving Forward"); });
+    server.on("/backward", [](){ moveBackward(); server.send(200, "text/plain", "Moving Backward"); });
+    server.on("/left", [](){ turnLeft(); server.send(200, "text/plain", "Turning Left"); });
+    server.on("/right", [](){ turnRight(); server.send(200, "text/plain", "Turning Right"); });
+    server.on("/stop", [](){ stopMotors(); server.send(200, "text/plain", "Stopped"); });
+    server.on("/toggleMode", [](){ manualMode = !manualMode; server.send(200, "text/plain", manualMode ? "Manual Mode" : "Auto Mode"); });
+    server.on("/gps", [](){ server.send(200, "application/json", "{\"lat\": " + latitude + ", \"lng\": " + longitude + "}"); });
+    
+    server.begin();
+    Serial.println("Server started");
+}
+
+void loop() {
+    server.handleClient();
+    parseGPS();
+    
+    if (!manualMode) {
+        long distance = getDistance();
+        Serial.print("Distance: ");
+        Serial.println(distance);
+
+        if (distance < 20) {
+            stopMotors();
+            delay(500);
+            
+            myServo.write(0);  // Look left
+            delay(500);
+            long leftDist = getDistance();
+            
+            myServo.write(180); // Look right
+            delay(500);
+            long rightDist = getDistance();
+            
+            myServo.write(90); // Center again
+
+            if (leftDist > rightDist) {
+                turnLeft();
+            } else {
+                turnRight();
+            }
+            delay(500);
+        } else {
+            moveForward();
+        }
+    }
+}
+
+void parseGPS() {
+    while (GPS_Serial.available()) {
+        String gpsData = GPS_Serial.readStringUntil('\n');
+        Serial.println(gpsData); // Debugging GPS data
+        if (gpsData.startsWith("$GPGGA")) {
+            int latIndex = gpsData.indexOf(",") + 1;
+            latitude = gpsData.substring(latIndex, gpsData.indexOf(",", latIndex));
+            int lonIndex = gpsData.indexOf(",", latIndex + 1) + 1;
+            longitude = gpsData.substring(lonIndex, gpsData.indexOf(",", lonIndex));
+        }
+    }
+}
+
+void handleRoot() {
+    server.send(200, "text/html", R"rawliteral(
+        <html>
+        <head>
+            <style>
+                body { text-align: center; font-family: Arial; }
+                button { width: 100px; height: 50px; margin: 10px; font-size: 20px; }
+                .switch { position: relative; display: inline-block; width: 60px; height: 34px; }
+                .switch input { opacity: 0; width: 0; height: 0; }
+                .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 34px; }
+                .slider:before { position: absolute; content: ""; height: 26px; width: 26px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
+                input:checked + .slider { background-color: #2196F3; }
+                input:checked + .slider:before { transform: translateX(26px); }
+                #map { width: 100%; height: 300px; }
+            </style>
+        </head>
+        <body>
+            <h1>Rover Control</h1>
+            <label class="switch">
+                <input type="checkbox" id="modeSwitch" onchange="toggleMode()">
+                <span class="slider"></span>
+            </label>
+            <br>
+            <button onclick="fetch('/forward')">Forward</button><br>
+            <button onclick="fetch('/left')">Left</button>
+            <button onclick="fetch('/stop')">Stop</button>
+            <button onclick="fetch('/right')">Right</button><br>
+            <button onclick="fetch('/backward')">Backward</button><br>
+            <div id="gpsData">GPS Data: Loading...</div>
+            <div id="map"></div>
+            <script>
+                function toggleMode() { fetch('/toggleMode'); }
+                function updateGPS() { fetch('/gps').then(response => response.json()).then(data => {
+                    document.getElementById("gpsData").innerText = `Lat: ${data.lat}, Lng: ${data.lng}`;
+                }); }
+                setInterval(updateGPS, 5000);
+            </script>
+            <script async defer src="https://maps.googleapis.com/maps/api/js?key=AIzaSyDJY0t1Z-yeAyjT3qamRf5XOQDI8Loq3Zc"></script>
+        </body>
+        </html>
+    )rawliteral");
+}
+
+// Function Implementations
+void moveForward() {
+    digitalWrite(IN1, HIGH);
+    digitalWrite(IN2, LOW);
+    digitalWrite(IN3, HIGH);
+    digitalWrite(IN4, LOW);
+}
+
+void moveBackward() {
+    digitalWrite(IN1, LOW);
+    digitalWrite(IN2, HIGH);
+    digitalWrite(IN3, LOW);
+    digitalWrite(IN4, HIGH);
+}
+
+void turnLeft() {
+    digitalWrite(IN1, LOW);
+    digitalWrite(IN2, HIGH);
+    digitalWrite(IN3, HIGH);
+    digitalWrite(IN4, LOW);
+}
+
+void turnRight() {
+    digitalWrite(IN1, HIGH);
+    digitalWrite(IN2, LOW);
+    digitalWrite(IN3, LOW);
+    digitalWrite(IN4, HIGH);
+}
+
+void stopMotors() {
+    digitalWrite(IN1, LOW);
+    digitalWrite(IN2, LOW);
+    digitalWrite(IN3, LOW);
+    digitalWrite(IN4, LOW);
+}
+
+long getDistance() {
+    digitalWrite(TRIG, LOW);
+    delayMicroseconds(2);
+    digitalWrite(TRIG, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(TRIG, LOW);
+    long duration = pulseIn(ECHO, HIGH);
+    long distance = duration * 0.034 / 2;
+    return distance;
+}

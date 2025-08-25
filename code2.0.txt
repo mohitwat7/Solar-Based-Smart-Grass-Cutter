@@ -1,0 +1,425 @@
+#include <ESP8266WiFi.h>
+#include <WiFiClient.h>
+#include <ESP8266WebServer.h>
+#include <Servo.h>
+#include <TinyGPS++.h>
+#include <SoftwareSerial.h>
+
+// Motor pins (High RPM motors connected directly to NodeMCU)
+#define MOTOR_A1 D1
+#define MOTOR_A2 D2
+#define MOTOR_B1 D3
+#define MOTOR_B2 D4
+
+// L298 Motor Driver pins (Low RPM motors)
+#define L298_IN1 D5
+#define L298_IN2 D6
+#define L298_IN3 D7
+#define L298_IN4 D8
+
+// Ultrasonic sensor pins
+#define TRIGGER_PIN D9
+#define ECHO_PIN D10
+
+// Servo motor pin
+#define SERVO_PIN D11
+
+// GPS module pins
+#define GPS_RX D12
+#define GPS_TX D13
+
+// WiFi credentials
+const char* ssid = "YourSSID";
+const char* password = "YourPassword";
+
+// Create instances
+ESP8266WebServer server(80);
+Servo servo;
+TinyGPSPlus gps;
+SoftwareSerial gpsSerial(GPS_RX, GPS_TX);
+
+// Variables
+bool isManualMode = true;
+
+// Webpage HTML, CSS, and JavaScript
+const char* webpage = R"=====(
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Rover Control</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background-color: #f2f2f2;
+    }
+
+    h1 {
+      color: #333;
+    }
+
+    /* Remote control styling */
+    .remote {
+      display: grid;
+      grid-template-areas:
+        ". forward ."
+        "left stop right"
+        ". backward .";
+      grid-gap: 20px;
+      justify-content: center;
+      align-items: center;
+      margin-top: 20px;
+    }
+
+    .remote .button {
+      width: 0;
+      height: 0;
+      border-style: solid;
+      cursor: pointer;
+    }
+
+    /* Forward button (triangle pointing up) */
+    .forward {
+      grid-area: forward;
+      border-width: 0 50px 100px 50px;
+      border-color: transparent transparent #28a745 transparent;
+    }
+
+    /* Backward button (triangle pointing down) */
+    .backward {
+      grid-area: backward;
+      border-width: 100px 50px 0 50px;
+      border-color: #28a745 transparent transparent transparent;
+    }
+
+    /* Left button (triangle pointing left) */
+    .left {
+      grid-area: left;
+      border-width: 50px 100px 50px 0;
+      border-color: transparent #28a745 transparent transparent;
+    }
+
+    /* Right button (triangle pointing right) */
+    .right {
+      grid-area: right;
+      border-width: 50px 0 50px 100px;
+      border-color: transparent transparent transparent #28a745;
+    }
+
+    /* Stop button (square, red) */
+    .stop-button {
+      grid-area: stop;
+      width: 100px;
+      height: 100px;
+      background-color: #dc3545;
+      display: inline-block;
+      border-radius: 5px;
+      color: white;
+      font-size: 20px;
+      line-height: 100px;
+      vertical-align: middle;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    /* Toggle Switch styling */
+    .toggle-switch {
+      margin-top: 20px;
+      position: relative;
+      width: 100px;
+      height: 40px;
+    }
+
+    .switch-label {
+      font-size: 16px;
+      margin-right: 10px;
+    }
+
+    .switch {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #ccc;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+
+    .switch::before {
+      content: '';
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 32px;
+      height: 32px;
+      background-color: white;
+      border-radius: 50%;
+      transition: transform 0.3s;
+    }
+
+    .switch.on {
+      background-color: #28a745;
+    }
+
+    .switch.on::before {
+      transform: translateX(60px);
+    }
+
+    .toggle-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .label-left {
+      margin-right: 20px;
+    }
+
+    .label-right {
+      margin-left: 20px;
+    }
+
+  </style>
+</head>
+<body>
+
+  <h1>SSGC Controller</h1>
+
+  <!-- Remote control layout with triangular buttons in D-pad layout -->
+  <div class="remote">
+    <div class="forward button" onclick="location.href='/forward'"></div>
+    <div class="left button" onclick="location.href='/left'"></div>
+    <div class="stop-button" onclick="location.href='/stop'">Stop</div>
+    <div class="right button" onclick="location.href='/right'"></div>
+    <div class="backward button" onclick="location.href='/backward'"></div>
+  </div>
+
+  <!-- Toggle switch for mode selection -->
+  <div class="toggle-container">
+    <span class="label-left">Manual</span>
+    <div class="toggle-switch" onclick="toggleMode()">
+      <div class="switch" id="toggleSwitch"></div>
+    </div>
+    <span class="label-right">Automatic</span>
+  </div>
+
+  <script>
+    let isManual = true;
+
+    // Function to toggle between manual and automatic modes
+    function toggleMode() {
+      const toggleSwitch = document.getElementById('toggleSwitch');
+      if (isManual) {
+        toggleSwitch.classList.add('on');
+        location.href = '/automatic'; // Send request to switch to automatic mode
+      } else {
+        toggleSwitch.classList.remove('on');
+        location.href = '/manual'; // Send request to switch to manual mode
+      }
+      isManual = !isManual;
+    }
+  </script>
+
+</body>
+</html>
+)=====";
+
+void setup() {
+  // Initialize serial communication
+  Serial.begin(115200);
+  gpsSerial.begin(9600);
+
+  // Initialize motor pins
+  pinMode(MOTOR_A1, OUTPUT);
+  pinMode(MOTOR_A2, OUTPUT);
+  pinMode(MOTOR_B1, OUTPUT);
+  pinMode(MOTOR_B2, OUTPUT);
+
+  // Initialize L298 motor driver pins
+  pinMode(L298_IN1, OUTPUT);
+  pinMode(L298_IN2, OUTPUT);
+  pinMode(L298_IN3, OUTPUT);
+  pinMode(L298_IN4, OUTPUT);
+
+  // Initialize ultrasonic sensor pins
+  pinMode(TRIGGER_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+
+  // Attach servo
+  servo.attach(SERVO_PIN);
+
+  // Connect to WiFi
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(1000);
+    Serial.println("Connecting to WiFi...");
+  }
+  Serial.println("Connected to WiFi");
+
+  // Define server routes
+  server.on("/", []() {
+    server.send(200, "text/html", webpage);
+  });
+  server.on("/forward", handleForward);
+  server.on("/backward", handleBackward);
+  server.on("/left", handleLeft);
+  server.on("/right", handleRight);
+  server.on("/stop", handleStop);
+  server.on("/manual", handleManual);
+  server.on("/automatic", handleAutomatic);
+
+  // Start server
+  server.begin();
+  Serial.println("HTTP server started");
+}
+
+void loop() {
+  // Handle client requests
+  server.handleClient();
+
+  // Automatic mode logic
+  if (!isManualMode) {
+    automaticMode();
+  }
+}
+
+void handleForward() {
+  moveForward();
+  server.send(200, "text/plain", "Forward");
+}
+
+void handleBackward() {
+  moveBackward();
+  server.send(200, "text/plain", "Backward");
+}
+
+void handleLeft() {
+  turnLeft();
+  server.send(200, "text/plain", "Left");
+}
+
+void handleRight() {
+  turnRight();
+  server.send(200, "text/plain", "Right");
+}
+
+void handleStop() {
+  stopMotors();
+  server.send(200, "text/plain", "Stop");
+}
+
+void handleManual() {
+  isManualMode = true;
+  server.send(200, "text/plain", "Manual Mode");
+}
+
+void handleAutomatic() {
+  isManualMode = false;
+  server.send(200, "text/plain", "Automatic Mode");
+}
+
+void moveForward() {
+  // High RPM motors
+  digitalWrite(MOTOR_A1, HIGH);
+  digitalWrite(MOTOR_A2, LOW);
+  digitalWrite(MOTOR_B1, HIGH);
+  digitalWrite(MOTOR_B2, LOW);
+
+  // Low RPM motors via L298
+  digitalWrite(L298_IN1, HIGH);
+  digitalWrite(L298_IN2, LOW);
+  digitalWrite(L298_IN3, HIGH);
+  digitalWrite(L298_IN4, LOW);
+}
+
+void moveBackward() {
+  // High RPM motors
+  digitalWrite(MOTOR_A1, LOW);
+  digitalWrite(MOTOR_A2, HIGH);
+  digitalWrite(MOTOR_B1, LOW);
+  digitalWrite(MOTOR_B2, HIGH);
+
+  // Low RPM motors via L298
+  digitalWrite(L298_IN1, LOW);
+  digitalWrite(L298_IN2, HIGH);
+  digitalWrite(L298_IN3, LOW);
+  digitalWrite(L298_IN4, HIGH);
+}
+
+void turnLeft() {
+  // High RPM motors
+  digitalWrite(MOTOR_A1, LOW);
+  digitalWrite(MOTOR_A2, HIGH);
+  digitalWrite(MOTOR_B1, HIGH);
+  digitalWrite(MOTOR_B2, LOW);
+
+  // Low RPM motors via L298
+  digitalWrite(L298_IN1, LOW);
+  digitalWrite(L298_IN2, HIGH);
+  digitalWrite(L298_IN3, HIGH);
+  digitalWrite(L298_IN4, LOW);
+}
+
+void turnRight() {
+  // High RPM motors
+  digitalWrite(MOTOR_A1, HIGH);
+  digitalWrite(MOTOR_A2, LOW);
+  digitalWrite(MOTOR_B1, LOW);
+  digitalWrite(MOTOR_B2, HIGH);
+
+  // Low RPM motors via L298
+  digitalWrite(L298_IN1, HIGH);
+  digitalWrite(L298_IN2, LOW);
+  digitalWrite(L298_IN3, LOW);
+  digitalWrite(L298_IN4, HIGH);
+}
+
+void stopMotors() {
+  // High RPM motors
+  digitalWrite(MOTOR_A1, LOW);
+  digitalWrite(MOTOR_A2, LOW);
+  digitalWrite(MOTOR_B1, LOW);
+  digitalWrite(MOTOR_B2, LOW);
+
+  // Low RPM motors via L298
+  digitalWrite(L298_IN1, LOW);
+  digitalWrite(L298_IN2, LOW);
+  digitalWrite(L298_IN3, LOW);
+  digitalWrite(L298_IN4, LOW);
+}
+
+void automaticMode() {
+  // Read ultrasonic sensor
+  long duration, distance;
+  digitalWrite(TRIGGER_PIN, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIGGER_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIGGER_PIN, LOW);
+  duration = pulseIn(ECHO_PIN, HIGH);
+  distance = (duration / 2) / 29.1;
+
+  // Obstacle avoidance logic
+  if (distance < 20) {
+    stopMotors();
+    delay(500);
+    turnRight();
+    delay(500);
+  } else {
+    moveForward();
+  }
+
+  // Read GPS data
+  while (gpsSerial.available() > 0) {
+    gps.encode(gpsSerial.read());
+  }
+
+  if (gps.location.isValid()) {
+    Serial.print("Latitude: ");
+    Serial.println(gps.location.lat(), 6);
+    Serial.print("Longitude: ");
+    Serial.println(gps.location.lng(), 6);
+  }
+}

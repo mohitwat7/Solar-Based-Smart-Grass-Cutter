@@ -1,0 +1,98 @@
+Here’s how you can connect the components to the ESP8266 NodeMCU:
+
+1. Motor Driver L298N Connections
+The L298N motor driver will control the 4 low RPM motors and optionally the 2 high RPM motors (if they are within the current limits of the L298N).
+
+L298N Pin	NodeMCU Pin	Description
+IN1	D1 (GPIO5)	Controls Motor 1 direction (Low RPM Motor 1)
+IN2	D2 (GPIO4)	Controls Motor 1 direction (Low RPM Motor 1)
+IN3	D3 (GPIO0)	Controls Motor 2 direction (Low RPM Motor 2)
+IN4	D4 (GPIO2)	Controls Motor 2 direction (Low RPM Motor 2)
+ENA (Enable A)	D5 (GPIO14)	PWM for Motor 1 speed control
+ENB (Enable B)	D6 (GPIO12)	PWM for Motor 2 speed control
+VCC (5V)	5V (NodeMCU)	Power for L298N logic (if using 5V logic)
+GND	GND	Common ground
+12V (Motor Power)	External 12V	Power for motors (use a separate 12V supply)
+OUT1, OUT2	Motor 1	Connect to Low RPM Motor 1
+OUT3, OUT4	Motor 2	Connect to Low RPM Motor 2
+OUT5, OUT6	Motor 3	Connect to Low RPM Motor 3
+OUT7, OUT8	Motor 4	Connect to Low RPM Motor 4
+
+
+2. High RPM Motors
+If the 2 high RPM motors are within the current limits of the NodeMCU GPIO pins (max 12mA per pin), you can connect them directly. Otherwise, use another L298N or a separate motor driver.
+
+Motor	NodeMCU Pin	Description
+Motor 1 (High RPM)	D7 (GPIO13)	PWM for speed control
+Motor 2 (High RPM)	D8 (GPIO15)	PWM for speed control
+
+
+3. Ultrasonic Sensor (HC-SR04)
+The ultrasonic sensor is used for obstacle detection.
+
+HC-SR04 Pin	NodeMCU Pin	Description
+VCC	5V	Power supply
+Trig	D9 (GPIO3/RX)	Trigger signal
+Echo	D10 (GPIO1/TX)	Echo signal
+GND	GND	Ground
+
+
+4. Servo Motor
+The servo motor is used for directional control (e.g., steering or adjusting the cutting mechanism).
+
+Servo Pin	NodeMCU Pin	Description
+VCC (Red)	5V	Power supply
+Signal (Yellow)	D0 (GPIO16)	PWM signal for servo control
+GND (Black)	GND	Ground
+
+
+5. NEO-6M GPS Module
+The GPS module provides location data.
+
+NEO-6M Pin	NodeMCU Pin	Description
+VCC	3.3V	Power supply (3.3V)
+GND	GND	Ground
+TX	D11 (GPIO9/RX)	GPS TX to NodeMCU RX
+RX	D12 (GPIO10/TX)	GPS RX to NodeMCU TX
+
+
+6. Power Supply
+Use a 12V battery or power supply for the motors.
+
+Use the 5V pin on the NodeMCU for the L298N logic, ultrasonic sensor, and servo motor.
+
+Use the 3.3V pin on the NodeMCU for the GPS module.
+
+
+---------------------------------------------------------------------------------------------
+
+
+Summary of NodeMCU Pin Usage
+NodeMCU Pin	Component
+D0 (GPIO16)	Servo Signal
+D1 (GPIO5)	L298N IN1
+D2 (GPIO4)	L298N IN2
+D3 (GPIO0)	L298N IN3
+D4 (GPIO2)	L298N IN4
+D5 (GPIO14)	L298N ENA
+D6 (GPIO12)	L298N ENB
+D7 (GPIO13)	High RPM Motor 1
+D8 (GPIO15)	High RPM Motor 2
+D9 (GPIO3/RX)	Ultrasonic Trig
+D10 (GPIO1/TX)	Ultrasonic Echo
+D11 (GPIO9/RX)	GPS TX
+D12 (GPIO10/TX)	GPS RX
+
+
+----------------------------------------------------------------------------------------------
+
+Notes:
+PWM Pins: Use PWM-capable pins (e.g., D1, D2, D5, D6, D7, D8) for motor speed control and servo control.
+
+Power Supply: Ensure the motors and NodeMCU have separate power supplies if the motors draw high current.
+
+Voltage Levels: The GPS module operates at 3.3V, so connect it to the 3.3V pin on the NodeMCU.
+
+Serial Communication: If you need serial communication for debugging, avoid using GPIO1 (TX) and GPIO3 (RX) for other purposes.
+
+Let me know if you need further clarification!

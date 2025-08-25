@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Rover Control</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      background-color: #f2f2f2;
+    }
+
+    h1 {
+      color: #333;
+    }
+
+    /* Remote control styling */
+    .remote {
+      display: grid;
+      grid-template-areas:
+        ". forward ."
+        "left stop right"
+        ". backward .";
+      grid-gap: 20px;
+      justify-content: center;
+      align-items: center;
+      margin-top: 20px;
+    }
+
+    .remote .button {
+      width: 0;
+      height: 0;
+      border-style: solid;
+      cursor: pointer;
+    }
+
+    /* Forward button (triangle pointing up) */
+    .forward {
+      grid-area: forward;
+      border-width: 0 50px 100px 50px;
+      border-color: transparent transparent #28a745 transparent;
+    }
+
+    /* Backward button (triangle pointing down) */
+    .backward {
+      grid-area: backward;
+      border-width: 100px 50px 0 50px;
+      border-color: #28a745 transparent transparent transparent;
+    }
+
+    /* Left button (triangle pointing left) */
+    .left {
+      grid-area: left;
+      border-width: 50px 100px 50px 0;
+      border-color: transparent #28a745 transparent transparent;
+    }
+
+    /* Right button (triangle pointing right) */
+    .right {
+      grid-area: right;
+      border-width: 50px 0 50px 100px;
+      border-color: transparent transparent transparent #28a745;
+    }
+
+    /* Stop button (square, red) */
+    .stop-button {
+      grid-area: stop;
+      width: 100px;
+      height: 100px;
+      background-color: #dc3545;
+      display: inline-block;
+      border-radius: 5px;
+      color: white;
+      font-size: 20px;
+      line-height: 100px;
+      vertical-align: middle;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    /* Toggle Switch styling */
+    .toggle-switch {
+      margin-top: 20px;
+      position: relative;
+      width: 100px;
+      height: 40px;
+    }
+
+    .switch-label {
+      font-size: 16px;
+      margin-right: 10px;
+    }
+
+    .switch {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: #ccc;
+      border-radius: 20px;
+      cursor: pointer;
+      transition: background-color 0.3s;
+    }
+
+    .switch::before {
+      content: '';
+      position: absolute;
+      top: 4px;
+      left: 4px;
+      width: 32px;
+      height: 32px;
+      background-color: white;
+      border-radius: 50%;
+      transition: transform 0.3s;
+    }
+
+    .switch.on {
+      background-color: #28a745;
+    }
+
+    .switch.on::before {
+      transform: translateX(60px);
+    }
+
+    .toggle-container {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    .label-left {
+      margin-right: 20px;
+    }
+
+    .label-right {
+      margin-left: 20px;
+    }
+
+  </style>
+</head>
+<body>
+
+  <h1>SSGC Controller</h1>
+
+  <!-- Remote control layout with triangular buttons in D-pad layout -->
+  <div class="remote">
+    <div class="forward button" onclick="location.href='/forward'"></div>
+    <div class="left button" onclick="location.href='/left'"></div>
+    <div class="stop-button" onclick="location.href='/stop'">Stop</div>
+    <div class="right button" onclick="location.href='/right'"></div>
+    <div class="backward button" onclick="location.href='/backward'"></div>
+  </div>
+
+  <!-- Toggle switch for mode selection -->
+  <div class="toggle-container">
+    <span class="label-left">Manual</span>
+    <div class="toggle-switch" onclick="toggleMode()">
+      <div class="switch" id="toggleSwitch"></div>
+    </div>
+    <span class="label-right">Automatic</span>
+  </div>
+
+  <script>
+    let isManual = true;
+
+    // Function to toggle between manual and automatic modes
+    function toggleMode() {
+      const toggleSwitch = document.getElementById('toggleSwitch');
+      if (isManual) {
+        toggleSwitch.classList.add('on');
+        location.href = '/automatic'; // Send request to switch to automatic mode
+      } else {
+        toggleSwitch.classList.remove('on');
+        location.href = '/manual'; // Send request to switch to manual mode
+      }
+      isManual = !isManual;
+    }
+  </script>
+
+</body>
+</html>
